@@ -1,0 +1,11 @@
+# GPU override for Docker Desktop (WSL2) on Windows. Docker Desktop has no
+# "nvidia" runtime name, so only the device reservation is used.
+services:
+  mehrsunai:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

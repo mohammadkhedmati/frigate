@@ -1,7 +1,9 @@
 # Customer deployment for Mehrsunai NVR.
 #
-#   ./install.sh <image-tarball>     # loads the image and creates .env
-#   docker compose up -d
+#   sudo ./mehrsunai-nvr-<version>-linux.run   # Linux installer
+#   install.bat (as administrator)              # Windows installer
+#
+# GPU hosts also use docker-compose.nvidia.yml (the installer sets this up).
 #
 # The UI is at https://<this-host>:8971. The admin password is printed to the
 # container logs on first start: docker logs mehrsunai 2>&1 | grep -i password
@@ -24,17 +26,7 @@ services:
     stop_grace_period: 30s
     # Roughly 10MB per camera plus overhead. Raise for many cameras.
     shm_size: "512mb"
-    # NVIDIA variant only. Remove these two blocks for the CPU image.
-    runtime: nvidia
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
     volumes:
-      - /etc/localtime:/etc/localtime:ro
       - ./config:/config
       - ${MEDIA_PATH:-./storage}:/media/frigate
       - type: tmpfs
@@ -47,6 +39,7 @@ services:
       - "8555:8555/tcp" # WebRTC over TCP
       - "8555:8555/udp" # WebRTC over UDP
     environment:
+      TZ: ${TZ:-UTC}
       FRIGATE_RTSP_PASSWORD: ${FRIGATE_RTSP_PASSWORD}
 
 volumes:

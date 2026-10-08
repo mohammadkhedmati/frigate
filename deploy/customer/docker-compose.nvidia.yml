@@ -1,0 +1,11 @@
+# GPU override, used together with docker-compose.yml on NVIDIA hosts.
+services:
+  mehrsunai:
+    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

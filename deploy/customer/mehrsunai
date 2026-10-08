@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Management command for Mehrsunai NVR (installed to /usr/local/bin).
+set -euo pipefail
+DEST=/opt/mehrsunai
+cd "$DEST"
+
+case "${1:-}" in
+  status)    docker compose ps ;;
+  logs)      docker compose logs -f --tail 200 "${2:-mehrsunai}" ;;
+  start|stop|restart) docker compose "$1" ;;
+  password)  docker logs mehrsunai 2>&1 | grep -i password | tail -1 ;;
+  backup)
+    out="${2:-$HOME/mehrsunai-backup-$(date +%Y%m%d).tar.gz}"
+    tar -czf "$out" -C "$DEST" config .env
+    echo "Backup (config only, not recordings): $out" ;;
+  update)
+    [ -f "${2:-}" ] || { echo "usage: mehrsunai update <new-bundle.run>" >&2; exit 1; }
+    sudo bash "$2" ;;
+  uninstall)
+    read -r -p "Remove containers? Config and recordings are kept. [y/N] " a
+    [ "$a" = y ] && docker compose down ;;
+  *) echo "usage: mehrsunai status|logs|start|stop|restart|password|backup|update|uninstall" >&2; exit 1 ;;
+esac
