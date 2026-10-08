@@ -94,7 +94,7 @@ if ($LASTEXITCODE -ne 0) { Fail 'docker compose failed to start the stack' }
 Write-Host 'Waiting for the admin password'
 $pw = $null
 for ($i = 0; $i -lt 60 -and -not $pw; $i++) {
-    $pw = docker logs mehrsunai 2>&1 | Select-String -Pattern 'password' -SimpleMatch | Select-Object -Last 1
+    $pw = cmd /c "docker logs mehrsunai 2>&1" | Select-String -Pattern 'password' -SimpleMatch | Select-Object -Last 1
     if (-not $pw) { Start-Sleep 2 }
 }
 Write-Host ''

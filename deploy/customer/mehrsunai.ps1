@@ -7,7 +7,7 @@ switch ($Cmd) {
     'status'  { docker compose ps }
     'logs'    { docker compose logs -f --tail 200 $(if ($Arg) { $Arg } else { 'mehrsunai' }) }
     { $_ -in 'start', 'stop', 'restart' } { docker compose $Cmd }
-    'password' { docker logs mehrsunai 2>&1 | Select-String -Pattern 'password' -SimpleMatch | Select-Object -Last 1 }
+    'password' { cmd /c "docker logs mehrsunai 2>&1" | Select-String -Pattern 'password' -SimpleMatch | Select-Object -Last 1 }
     'backup' {
         $out = if ($Arg) { $Arg } else { "$HOME\mehrsunai-backup-$(Get-Date -Format yyyyMMdd).zip" }
         Compress-Archive -Path 'C:\Mehrsunai\config', 'C:\Mehrsunai\.env' -DestinationPath $out -Force
