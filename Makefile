@@ -1,7 +1,7 @@
 default_target: local
 
 COMMIT_HASH := $(shell git log -1 --pretty=format:"%h"|tail -1)
-VERSION = 0.19.0
+VERSION = 1.0.0
 IMAGE_NAME ?= mehrsunai-nvr
 IMAGE_REPO ?= ghcr.io/mohammadkhedmati/mehrsunai-nvr
 GITHUB_REF_NAME ?= $(shell git rev-parse --abbrev-ref HEAD)
