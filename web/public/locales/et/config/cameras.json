@@ -18,12 +18,18 @@
         },
         "filters": {
             "label": "Audio filtrid"
+        },
+        "description": "Helipõhise sündmuse tuvastuse seadistused selle kaamera jaoks.",
+        "enabled": {
+            "label": "Lülita helipõhine tuvastus sisse",
+            "description": "Lülita helipõhine sündmusetuvastuse selle kaamera jaoks sisse/välja."
         }
     },
     "birdseye": {
         "order": {
             "label": "Positsioon"
-        }
+        },
+        "label": "Vaade linnulennult"
     },
     "label": "Kaameraseadistus",
     "semantic_search": {
@@ -57,7 +63,7 @@
         }
     },
     "audio_transcription": {
-        "label": "Audio transkriptsioon",
+        "label": "Heli üleskirjutus",
         "live_enabled": {
             "label": "Reaalajas transkriptsioon"
         },
@@ -66,7 +72,7 @@
         }
     },
     "detect": {
-        "label": "Objekti tuvastus",
+        "label": "Objektituvastus",
         "enabled": {
             "label": "Luba objektituvastus"
         },
@@ -97,7 +103,8 @@
             "global_args": {
                 "label": "FFmpeg globaalsed argumendid"
             }
-        }
+        },
+        "label": "Vood (FFmpeg)"
     },
     "live": {
         "label": "Reaalajas mahamängimine",
@@ -196,7 +203,8 @@
         "effect": {
             "label": "Ajatempli efekt",
             "description": "Ajatempli teksti visuaalne efekt (puudub, ühtlane, vari)."
-        }
+        },
+        "label": "Ajatempli stiil"
     },
     "onvif": {
         "user": {
@@ -215,5 +223,12 @@
     },
     "profiles": {
         "label": "Profiilid"
+    },
+    "zones": {
+        "label": "Tsoonid"
+    },
+    "enabled_in_config": {
+        "label": "Kaamera algne olek",
+        "description": "Pea arvet kaamera algse oleku üle."
     }
 }

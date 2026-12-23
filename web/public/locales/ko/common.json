@@ -71,7 +71,8 @@
     "never": "안 함",
     "inProgress": "진행 중",
     "invalidStartTime": "잘못된 시작 시간",
-    "invalidEndTime": "잘못된 종료 시간"
+    "invalidEndTime": "잘못된 종료 시간",
+    "custom": "사용자정의..."
   },
   "notFound": {
     "title": "404",
@@ -145,7 +146,8 @@
       "hr": "Hrvatski (크로아티아어)",
       "zhHant": "繁體中文 (중국어 번체)",
       "be": "Беларуская (벨라루스어)",
-      "bs": "Bosanski (보스니아어)"
+      "bs": "Bosanski (보스니아어)",
+      "srLatn": "Srpski (세르비아어, 라틴)"
     },
     "appearance": "화면 설정",
     "darkMode": {
@@ -269,7 +271,8 @@
     "retry": "재시도",
     "expand": "펼치기",
     "collapse": "접기",
-    "reload": "새로고침"
+    "reload": "새로고침",
+    "clear": "지우기"
   },
   "toast": {
     "copyUrlToClipboard": "클립보드에 URL이 복사되었습니다.",
@@ -285,8 +288,8 @@
   "role": {
     "title": "역할",
     "admin": "관리자",
-    "viewer": "뷰어",
-    "desc": "관리자는 Frigate UI의 모든 기능에 대한 전체 접근 권한을 가집니다. 뷰어는 카메라 실시간 화면, 다시보기 항목, 이전 녹화 영상 조회만 가능합니다."
+    "viewer": "조회자",
+    "desc": "관리자는 Frigate UI의 모든 기능에 대한 전체 접근 권한을 가집니다. 조회자는 카메라 실시간 화면, 다시보기 항목, 이전 녹화 영상 조회만 가능합니다."
   },
   "pagination": {
     "label": "페이지 매김",
@@ -348,5 +351,9 @@
     "action": {
       "toggleTheme": "라이트 모드와 다크 모드를 전환합니다"
     }
+  },
+  "plusRateLimited": {
+    "retryIn": "Frigate+ 요청 속도 제한(Rate Limit)이 적용되었습니다. {{duration}} 후에 다시 시도하세요.",
+    "retryLater": "Frigate+ 요청 속도 제한(Rate Limit)이 적용되었습니다. 나중에 다시 시도하세요."
   }
 }

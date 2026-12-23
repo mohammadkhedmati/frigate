@@ -6,6 +6,7 @@ import logging
 import re
 from importlib.util import find_spec
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote_plus
 
 import httpx
@@ -33,11 +34,15 @@ from frigate.config.camera.updater import (
     CameraConfigUpdateEnum,
     CameraConfigUpdateTopic,
 )
-from frigate.config.env import UnknownVariableError, substitute_frigate_vars
 from frigate.models import User
-from frigate.util.builtin import clean_camera_user_pass, get_record_segment_time
+from frigate.util.builtin import (
+    clean_camera_user_pass,
+    clear_orphaned_comments,
+    get_record_segment_time,
+)
 from frigate.util.camera_cleanup import cleanup_camera_db, cleanup_camera_files
 from frigate.util.config import find_config_file
+from frigate.util.env import UnknownVariableError, substitute_frigate_vars
 from frigate.util.image import run_ffmpeg_snapshot
 from frigate.util.live_streams import (
     generated_transcode_streams,
@@ -47,7 +52,7 @@ from frigate.util.live_streams import (
 from frigate.util.services import (
     analyze_record_keyframes,
     ffprobe_stream,
-    is_restricted_go2rtc_source,
+    is_restricted_go2rtc_api_source,
 )
 
 logger = logging.getLogger(__name__)
@@ -57,32 +62,45 @@ router = APIRouter(tags=[Tags.camera])
 
 def _is_valid_host(host: str) -> bool:
     """
-    Validate that the host is in a valid format.
+    Validate that the host is a bare hostname or IP with an optional port.
     Allows private IPs since cameras are typically on local networks.
-    Only blocks obviously malicious input to prevent injection attacks.
+    The whole value must be a host[:port] authority so it can't add a path,
+    query, fragment or userinfo when interpolated into a URL.
     """
-    try:
-        # Remove port if present
-        host_without_port = host.split(":")[0] if ":" in host else host
-
-        # Block whitespace, newlines, and control characters
-        if not host_without_port or re.search(r"[\s\x00-\x1f]", host_without_port):
-            return False
-
-        # Allow standard hostname/IP characters: alphanumeric, dots, hyphens
-        if not re.match(r"^[a-zA-Z0-9.-]+$", host_without_port):
-            return False
-
-        return True
-    except Exception:
+    match = re.fullmatch(r"([a-zA-Z0-9.-]+)(?::([0-9]{1,5}))?", host)
+    if not match:
         return False
+
+    port = match.group(2)
+    return port is None or 1 <= int(port) <= 65535
+
+
+def _clean_stream(request: Request, stream: dict[str, Any]) -> dict[str, Any]:
+    """Mask producer urls for admins; others get only producer medias.
+
+    Producer and consumer urls and sources can carry credentials that masking
+    misses, and the non-admin UI only reads producer medias.
+    """
+    producers = stream.get("producers") or []
+
+    if request.headers.get("remote-role") != "admin":
+        return {"producers": [{"medias": p.get("medias")} for p in producers]}
+
+    for producer in producers:
+        producer["url"] = clean_camera_user_pass(producer.get("url", ""))
+
+    return stream
 
 
 @router.get("/go2rtc/streams", dependencies=[Depends(allow_any_authenticated())])
 async def go2rtc_streams(request: Request):
-    r = await asyncio.to_thread(requests.get, "http://127.0.0.1:1984/api/streams")
-    if not r.ok:
-        logger.error("Failed to fetch streams from go2rtc")
+    try:
+        r = await asyncio.to_thread(
+            requests.get, "http://127.0.0.1:1984/api/streams", timeout=10
+        )
+        r.raise_for_status()
+    except requests.RequestException as e:
+        logger.error("Failed to fetch streams from go2rtc: %s", e)
         return JSONResponse(
             content=({"success": False, "message": "Error fetching stream data"}),
             status_code=500,
@@ -106,10 +124,11 @@ async def go2rtc_streams(request: Request):
                 if _get_stream_owner_cameras(request, name) & allowed_cameras
             }
 
-    for data in stream_data.values():
-        for producer in data.get("producers") or []:
-            producer["url"] = clean_camera_user_pass(producer.get("url", ""))
-    return JSONResponse(content=stream_data)
+    return JSONResponse(
+        content={
+            name: _clean_stream(request, data) for name, data in stream_data.items()
+        }
+    )
 
 
 @router.get(
@@ -117,16 +136,21 @@ async def go2rtc_streams(request: Request):
     dependencies=[Depends(require_go2rtc_stream_access)],
 )
 def go2rtc_camera_stream(request: Request, stream_name: str):
-    r = requests.get(
-        "http://127.0.0.1:1984/api/streams",
-        params={
-            "src": stream_name,
-            "video": "all",
-            "audio": "all",
-            "microphone": "",
-        },
-    )
-    if not r.ok:
+    try:
+        r = requests.get(
+            "http://127.0.0.1:1984/api/streams",
+            params={
+                "src": stream_name,
+                "video": "all",
+                "audio": "all",
+                "microphone": "",
+            },
+            # go2rtc probes each source in turn, so one unresponsive source
+            # can take 10s or more
+            timeout=(2, 35),
+        )
+        r.raise_for_status()
+    except requests.RequestException as e:
         camera_config = request.app.frigate_config.cameras.get(stream_name)
 
         if camera_config is None:
@@ -136,16 +160,13 @@ def go2rtc_camera_stream(request: Request, stream_name: str):
                     break
 
         if camera_config and camera_config.enabled:
-            logger.error("Failed to fetch streams from go2rtc")
+            logger.error("Failed to fetch streams from go2rtc: %s", e)
 
         return JSONResponse(
             content=({"success": False, "message": "Error fetching stream data"}),
             status_code=500,
         )
-    stream_data = r.json()
-    for producer in stream_data.get("producers", []):
-        producer["url"] = clean_camera_user_pass(producer.get("url", ""))
-    return JSONResponse(content=stream_data)
+    return JSONResponse(content=_clean_stream(request, r.json()))
 
 
 @router.put(
@@ -153,9 +174,9 @@ def go2rtc_camera_stream(request: Request, stream_name: str):
 )
 def go2rtc_add_stream(request: Request, stream_name: str, src: str = ""):
     """Add or update a go2rtc stream configuration."""
-    if src and is_restricted_go2rtc_source(src):
+    if src and is_restricted_go2rtc_api_source(src):
         logger.warning(
-            "Rejected go2rtc stream '%s' with restricted source type (echo/expr/exec)",
+            "Rejected go2rtc stream '%s' with restricted source",
             stream_name,
         )
         return JSONResponse(
@@ -174,9 +195,9 @@ def go2rtc_add_stream(request: Request, stream_name: str, src: str = ""):
             except UnknownVariableError:
                 resolved_src = src
 
-            if is_restricted_go2rtc_source(resolved_src):
+            if is_restricted_go2rtc_api_source(resolved_src):
                 logger.warning(
-                    "Rejected go2rtc stream '%s' with restricted source type (echo/expr/exec)",
+                    "Rejected go2rtc stream '%s' with restricted source",
                     stream_name,
                 )
                 return JSONResponse(
@@ -530,9 +551,9 @@ def reolink_detect(host: str = "", username: str = "", password: str = ""):
         encoded_password = quote_plus(password)
         api_url = f"http://{host}/api.cgi?cmd=GetEnc&user={encoded_user}&password={encoded_password}"
 
-        response = requests.get(api_url, timeout=5)
+        response = requests.get(api_url, timeout=5, allow_redirects=False)
 
-        if not response.ok:
+        if not response.ok or response.is_redirect:
             return JSONResponse(
                 content={
                     "success": False,
@@ -1273,6 +1294,7 @@ async def delete_camera(
                 # Remove camera from config
                 if "cameras" in data and camera_name in data["cameras"]:
                     del data["cameras"][camera_name]
+                    clear_orphaned_comments(data["cameras"], data, "cameras")
 
                 # Remove camera from auth roles
                 auth = data.get("auth", {})

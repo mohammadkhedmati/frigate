@@ -72,7 +72,20 @@ _KINDS = (
     NoticeKind(
         "detect_high_cpu", NoticeSeverity.warning, "camera", link="/system#cameras"
     ),
+    # once per run of recordings with almost no audio, which stall in browsers
+    NoticeKind(
+        "recording_audio_dropout",
+        NoticeSeverity.warning,
+        "camera",
+        link="/settings?page=cameraFfmpeg&camera={camera}",
+    ),
     NoticeKind("shm_too_low", NoticeSeverity.warning, "system", link="/system#storage"),
+    NoticeKind(
+        "object_processing_behind",
+        NoticeSeverity.warning,
+        "system",
+        link="/system#cameras",
+    ),
     # one row per user per burst; the login log lines carry the address
     NoticeKind(
         "failed_login",
@@ -90,6 +103,16 @@ _KINDS = (
         link="https://github.com/blakeblackshear/frigate/releases/tag/v{version}",
         counts_repeats=False,
         keep_latest=1,
+        reportable=False,
+    ),
+    # raised while analytics is off; the row keeps a dismissal across restarts
+    NoticeKind(
+        "analytics_prompt",
+        NoticeSeverity.info,
+        "system",
+        link="/settings?page=systemTelemetry",
+        counts_repeats=False,
+        reportable=False,
     ),
 )
 

@@ -88,7 +88,7 @@
       "newCaseOption": "Criar novo caso de uso",
       "newCaseNamePlaceholder": "Novo caso de uso",
       "newCaseDescriptionPlaceholder": "Descrição do caso de uso",
-      "nonAdminHelp": "Um novo caso de uso será criado para estas exportações."
+      "nameRequired": "Nome do caso é obrigatório"
     },
     "queueing": "Exportação na fila...",
     "tabs": {
@@ -117,7 +117,9 @@
       "selectWithActivity": "Câmeras com rastreamento de objetos",
       "selectGroup": "Selecione grupo",
       "noMatchingCameras": "Nenhuma câmera corresponde à sua pesquisa",
-      "selectedCount": "{{selected}} / {{total}} selecionados"
+      "selectedCount": "{{selected}} / {{total}} selecionados",
+      "noCamerasSelected": "Selecione pelo menos uma câmera",
+      "caseNameDefault": "Exportação de várias câmeras - {{date}}"
     },
     "multi": {
       "title_one": "Exportar análise",

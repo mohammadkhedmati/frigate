@@ -21,7 +21,9 @@
         "value": "{{droppedFrames}} kare"
       },
       "title": "Atlanan Kareler:"
-    }
+    },
+    "stream": "Yayın:",
+    "streamAuto": "{{stream}} (otomatik)"
   },
   "noPreviewFound": "Önizleme Bulunamadı",
   "toast": {
@@ -55,5 +57,6 @@
     "audioRate": "{{rate}} kHz ses",
     "audioCodecRate": "{{codec}} {{rate}} kHz",
     "noRecordings": "Bu zaman aralığında kayıt yok"
-  }
+  },
+  "videoUnavailable": "Video yok"
 }

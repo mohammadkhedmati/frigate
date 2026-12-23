@@ -3,6 +3,7 @@ import { initReactI18next } from "react-i18next";
 import HttpBackend from "i18next-http-backend";
 import { EventType } from "@/types/search";
 import { applyBrand } from "@/lib/branding";
+import { baseUrl } from "@/api/baseUrl";
 
 // Rewrites upstream's product name in every translated string, for every
 // language, so the locale bundles can stay untouched from upstream. Runs after
@@ -47,7 +48,7 @@ i18n
     postProcess: ["brand"],
 
     backend: {
-      loadPath: `locales/{{lng}}/{{ns}}.json?v=${import.meta.env.VITE_GIT_COMMIT_HASH || "unknown"}`,
+      loadPath: `${baseUrl}locales/{{lng}}/{{ns}}.json?v=${import.meta.env.VITE_GIT_COMMIT_HASH || "unknown"}`,
     },
 
     ns: [

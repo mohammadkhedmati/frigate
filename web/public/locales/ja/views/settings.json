@@ -556,13 +556,6 @@
             "title": "パスワードの確認",
             "placeholder": "パスワードを再入力"
           },
-          "strength": {
-            "title": "パスワード強度: ",
-            "weak": "弱い",
-            "medium": "普通",
-            "strong": "強い",
-            "veryStrong": "非常に強い"
-          },
           "match": "パスワードが一致しています",
           "notMatch": "パスワードが一致しません",
           "show": "パスワードを表示",
@@ -741,8 +734,6 @@
     "title": "Frigate+ 設定",
     "apiKey": {
       "title": "Frigate+ API キー",
-      "validated": "Frigate+ API キーが検出され、検証されました",
-      "notValidated": "Frigate+ API キーが検出されないか、検証されていません",
       "desc": "Frigate+ API キーは Frigate+ サービスとの統合を有効にします。",
       "plusLink": "Frigate+ の詳細を読む"
     },
@@ -1476,7 +1467,6 @@
       "preset": "プリセット",
       "manual": "手動で引数指定",
       "inherit": "カメラ設定から継承",
-      "none": "なし",
       "useGlobalSetting": "グローバル設定から継承",
       "selectPreset": "プリセットを選択",
       "manualPlaceholder": "FFmpeg 引数を入力",
@@ -1839,8 +1829,8 @@
     "autotracking": {
       "zooming": {
         "disabled": "無効",
-        "absolute": "絶対値",
-        "relative": "相対値"
+        "absolute": "絶対的",
+        "relative": "相対的"
       }
     }
   },

@@ -1,5 +1,6 @@
 """Base runner implementation for ONNX models."""
 
+import ctypes
 import logging
 import os
 import platform
@@ -10,6 +11,7 @@ from typing import Any
 import numpy as np
 import onnxruntime as ort
 
+from frigate.const import MODEL_CACHE_DIR
 from frigate.util.model import get_ort_providers
 from frigate.util.rknn_converter import auto_convert_model, is_rknn_compatible
 
@@ -55,6 +57,9 @@ _PROVIDER_LABELS = {
 LIGHTER_ANE_EP_NAME = "LighterANE"
 LIGHTER_ANE_LIBRARY = "/usr/lib/lighter/liblighter_ane_ep.so"
 
+# AMD's MIGraphX plugin execution provider, installed in the ROCm image
+MIGRAPHX_EP_NAME = "MIGraphXExecutionProvider"
+
 
 def get_lighter_ane_devices() -> list[Any]:
     """Get the Neural Engine devices lighter's provider offers, registering it once.
@@ -83,37 +88,177 @@ def get_lighter_ane_devices() -> list[Any]:
     return devices
 
 
+def get_migraphx_devices() -> list[Any]:
+    """Get the AMD GPU devices the MIGraphX provider offers, registering it once.
+
+    Returns:
+        The provider's ONNX Runtime devices, or an empty list outside the ROCm
+        image or without an AMD GPU
+    """
+    # Import here to avoid circular imports
+    from frigate.detectors.hardware import detect_amd_gpu
+
+    try:
+        import onnxruntime_ep_migraphx
+    except ImportError:
+        return []
+
+    # ONNX Runtime finds the provider's GPUs in the same /sys/class/drm entries,
+    # so an AMD GPU here means the provider lists it once registered
+    if detect_amd_gpu() is None:
+        return []
+
+    devices = [d for d in ort.get_ep_devices() if d.ep_name == MIGRAPHX_EP_NAME]
+
+    if not devices:
+        try:
+            ort.register_execution_provider_library(
+                MIGRAPHX_EP_NAME, onnxruntime_ep_migraphx.get_library_path()
+            )
+        except Exception as e:
+            logger.warning("Failed to load the MIGraphX provider: %s", e)
+            return []
+
+        devices = [d for d in ort.get_ep_devices() if d.ep_name == MIGRAPHX_EP_NAME]
+
+    return devices
+
+
 def is_arm64_platform() -> bool:
     """Check if we're running on an ARM platform."""
     machine = platform.machine().lower()
     return machine in ("aarch64", "arm64", "armv8", "armv7l")
 
 
-def get_ort_session_options(model_type: str | None = None) -> ort.SessionOptions | None:
+def get_ort_session_options(
+    model_type: str | None = None, cpu: bool = False
+) -> ort.SessionOptions | None:
     """Get ONNX Runtime session options with appropriate settings.
 
     Args:
         model_type: Model being loaded, used to pin its graph optimization level.
+        cpu: Whether the session runs on the CPU execution provider.
 
     Returns:
-        SessionOptions with a pinned optimization level, or None for default settings.
+        SessionOptions for enrichment models, or None for default settings.
     """
     # Import here to avoid circular imports
-    from frigate.embeddings.types import EnrichmentModelTypeEnum
+    from frigate.embeddings.types import (
+        ENRICHMENT_FOR_MODEL_TYPE,
+        EnrichmentModelTypeEnum,
+    )
+
+    if model_type not in ENRICHMENT_FOR_MODEL_TYPE:
+        return None
+
+    sess_options = ort.SessionOptions()
+
+    if cpu:
+        # ORT reads the CPU arena flag from session options, not provider options.
+        sess_options.enable_cpu_mem_arena = False
+        # idle intra-op threads otherwise spin for ~1s after every run, keeping
+        # most cores busy while an enrichment runs even once a second
+        sess_options.add_session_config_entry("session.intra_op.allow_spinning", "0")
 
     if model_type == EnrichmentModelTypeEnum.jina_v2.value:
         # below EXTENDED the CUDA EP returns an identical vector for every image,
         # and ORT_ENABLE_ALL fails to build on CPU with a SimplifiedLayerNormFusion error
-        level = ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
+        sess_options.graph_optimization_level = (
+            ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
+        )
     elif model_type == EnrichmentModelTypeEnum.jina_v1.value:
         # aggressive optimizations create or expect nodes that don't exist
-        level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
-    else:
-        return None
+        sess_options.graph_optimization_level = (
+            ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+        )
 
-    sess_options = ort.SessionOptions()
-    sess_options.graph_optimization_level = level
     return sess_options
+
+
+# CUDA driver API context scheduling flags (cuda.h CUctx_flags)
+CU_CTX_SCHED_MASK = 0x07
+CU_CTX_SCHED_BLOCKING_SYNC = 0x04
+
+# (pid, device id) pairs already switched to blocking sync, keyed by pid so a
+# forked child doesn't inherit the parent's state
+_cuda_blocking_sync_devices: set[tuple[int, int]] = set()
+
+
+def is_cuda_blocking_sync_enabled() -> bool:
+    """Return whether CUDA blocking sync is enabled via environment variable.
+
+    Defaults to True. Can be disabled by setting CUDA_BLOCKING_SYNC=false.
+    """
+    raw = os.environ.get("CUDA_BLOCKING_SYNC")
+    if raw is None:
+        return True
+    return raw.strip().lower() in ("true", "1", "yes", "on")
+
+
+def enable_cuda_blocking_sync(device_id: int) -> bool:
+    """Make host threads sleep instead of spin while they wait on the GPU.
+
+    With the default CU_CTX_SCHED_AUTO scheduling, the CUDA driver spins a CPU
+    core for the whole of every synchronize, so a detector waiting about 10 ms
+    per inference keeps a core about as busy as the GPU. Blocking sync puts the
+    thread to sleep until the GPU signals completion instead, at the cost of a
+    small amount of added latency per synchronize.
+
+    ONNX Runtime's CUDA and TensorRT providers use the device's primary
+    context, so this must run before the session is created. It initializes
+    CUDA, so only call it in the process that is about to use the GPU.
+
+    Args:
+        device_id: CUDA device ordinal the session will run on.
+
+    Returns:
+        True if blocking sync is enabled for the device, False otherwise.
+    """
+    if not is_cuda_blocking_sync_enabled():
+        return False
+
+    key = (os.getpid(), device_id)
+
+    if key in _cuda_blocking_sync_devices:
+        return True
+
+    try:
+        libcuda = ctypes.CDLL("libcuda.so.1")
+    except OSError:
+        logger.debug("CUDA driver not found, leaving GPU sync scheduling unchanged")
+        return False
+
+    device = ctypes.c_int()
+    flags = ctypes.c_uint()
+    active = ctypes.c_int()
+
+    if (
+        libcuda.cuInit(0) != 0
+        or libcuda.cuDeviceGet(ctypes.byref(device), device_id) != 0
+        or libcuda.cuDevicePrimaryCtxGetState(
+            device, ctypes.byref(flags), ctypes.byref(active)
+        )
+        != 0
+    ):
+        logger.debug("Unable to query CUDA device %s for sync scheduling", device_id)
+        return False
+
+    # keep any other flags already set on the primary context
+    new_flags = (flags.value & ~CU_CTX_SCHED_MASK) | CU_CTX_SCHED_BLOCKING_SYNC
+    result = libcuda.cuDevicePrimaryCtxSetFlags_v2(device, new_flags)
+
+    if result != 0:
+        logger.warning(
+            "Unable to enable blocking sync on CUDA device %s (error %s), "
+            "waiting on the GPU will keep a CPU core busy",
+            device_id,
+            result,
+        )
+        return False
+
+    _cuda_blocking_sync_devices.add(key)
+    logger.debug("Enabled blocking sync on CUDA device %s", device_id)
+    return True
 
 
 # Import OpenVINO only when needed to avoid circular dependencies
@@ -740,12 +885,44 @@ def get_optimized_runner(
                 ONNXModelRunner(session, model_type=model_type),
             )
 
+    if (
+        device != "CPU"
+        and not ONNXModelRunner.is_migraphx_complex_model(model_type)
+        and (migraphx_devices := get_migraphx_devices())
+    ):
+        migraphx_cache_dir = os.path.join(MODEL_CACHE_DIR, "migraphx/ort")
+        os.makedirs(migraphx_cache_dir, exist_ok=True)
+        sess_options = get_ort_session_options(model_type) or ort.SessionOptions()
+        # only the first AMD GPU is used, matching detect_amd_gpu
+        sess_options.add_provider_for_devices(
+            migraphx_devices[:1], {"cache_dir": migraphx_cache_dir}
+        )
+
+        try:
+            session = ort.InferenceSession(model_path, sess_options=sess_options)
+        except Exception as e:
+            logger.warning(
+                "Failed to load %s with MIGraphX, using the default providers: %s",
+                model_path,
+                e,
+            )
+        else:
+            return _record_runner(
+                model_path,
+                model_type,
+                ONNXModelRunner(session, model_type=model_type),
+            )
+
     providers, options = get_ort_providers(device == "CPU", device, **kwargs)
+
+    if providers[0] in ("CUDAExecutionProvider", "TensorrtExecutionProvider"):
+        enable_cuda_blocking_sync(options[0]["device_id"])
 
     if providers[0] == "CPUExecutionProvider":
         # In the default image, ONNXRuntime is used so we will only get CPUExecutionProvider
-        # In other images we will get CUDA / ROCm which are preferred over OpenVINO
-        # There is currently no way to prioritize OpenVINO over CUDA / ROCm in these images
+        # In other images we will get CUDA which is preferred over OpenVINO, while
+        # MIGraphX in the ROCm image is already handled above
+        # There is currently no way to prioritize OpenVINO over CUDA in these images
         if device != "CPU" and is_openvino_gpu_npu_available():
             return _record_runner(
                 model_path,
@@ -774,22 +951,15 @@ def get_optimized_runner(
             ),
         )
 
-    if (
-        providers
-        and providers[0] == "MIGraphXExecutionProvider"
-        and ONNXModelRunner.is_migraphx_complex_model(model_type)
-    ):
-        # Don't use MIGraphX for models that are not supported
-        providers.pop(0)
-        options.pop(0)
-
     return _record_runner(
         model_path,
         model_type,
         ONNXModelRunner(
             ort.InferenceSession(
                 model_path,
-                sess_options=get_ort_session_options(model_type),
+                sess_options=get_ort_session_options(
+                    model_type, cpu=providers[0] == "CPUExecutionProvider"
+                ),
                 providers=providers,
                 provider_options=options,
             ),
